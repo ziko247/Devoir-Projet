@@ -18,6 +18,24 @@ class ModeleAvecOutils(FakeMessagesListChatModel):
 
 
 class AgentLangChainTests(unittest.TestCase):
+    def test_modele_dynamique_selon_la_derniere_question(self):
+        principal = ModeleAvecOutils(responses=[
+            AIMessage(content="Principal"), AIMessage(content="Principal pour la relance"),
+        ])
+        analyse = ModeleAvecOutils(responses=[AIMessage(content="Analyse")])
+        with TemporaryDirectory() as dossier:
+            pdf = Path(dossier) / "manuel.pdf"
+            pdf.touch()
+            agent = creer_agent(pdf, principal, modele_analyse=analyse)
+            config = {"configurable": {"thread_id": "modeles"}}
+            for question, attendu in [
+                ("Où est le voyant ?", "Principal"),
+                ("Compare les deux cartes.", "Analyse"),
+                ("Et sur quelle page ?", "Principal pour la relance"),
+            ]:
+                resultat = agent.invoke({"messages": [("user", question)]}, config)
+                self.assertEqual(resultat["messages"][-1].text, attendu)
+
     def test_validation_suspend_la_recherche_et_respecte_le_refus(self):
         for decision in ("approve", "reject"):
             with self.subTest(decision=decision), TemporaryDirectory() as dossier:

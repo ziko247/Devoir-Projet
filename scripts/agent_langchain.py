@@ -2,12 +2,18 @@
 import argparse
 import hashlib
 import logging
+import re
 from pathlib import Path
 
 import httpx
 import psycopg
 from langchain.agents import create_agent
-from langchain.agents.middleware import HumanInTheLoopMiddleware, dynamic_prompt, wrap_tool_call
+from langchain.agents.middleware import (
+    HumanInTheLoopMiddleware,
+    dynamic_prompt,
+    wrap_model_call,
+    wrap_tool_call,
+)
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
@@ -40,7 +46,13 @@ def gerer_erreur_documentaire(request, handler):
         )
 
 
-def creer_agent(pdf, modele=None, validation=False):
+def modele_ollama(nom):
+    return ChatOllama(model=nom, base_url=OLLAMA.removesuffix("/api"),
+                      temperature=0, reasoning=False, num_ctx=8192,
+                      client_kwargs={"timeout": 180, "trust_env": False})
+
+
+def creer_agent(pdf, modele=None, validation=False, modele_analyse=None):
     digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
 
     @tool(return_direct=True)
@@ -49,9 +61,17 @@ def creer_agent(pdf, modele=None, validation=False):
         return repondre_document(question, digest, pdf.name)
 
     if modele is None:
-        modele = ChatOllama(model=GENERATEUR, base_url=OLLAMA.removesuffix("/api"),
-                            temperature=0, reasoning=False, num_ctx=8192,
-                            client_kwargs={"timeout": 180, "trust_env": False})
+        modele = modele_ollama(GENERATEUR)
+
+    @wrap_model_call
+    def choisir_modele(request, handler):
+        question = next(message.text for message in reversed(request.messages)
+                        if isinstance(message, HumanMessage))
+        # shortcut: détecte les comparaisons explicites, étendre si les autres formulations comptent.
+        if re.search(r"\b(?:compar\w*|différences?|versus)\b", question, re.IGNORECASE):
+            request = request.override(model=modele_analyse)
+        return handler(request)
+
     @dynamic_prompt
     def consigne_documentaire(request):
         consigne = (
@@ -70,6 +90,8 @@ def creer_agent(pdf, modele=None, validation=False):
         return consigne + "Si la question renvoie à une réponse précédente, demande de préciser le sujet."
 
     middlewares = [consigne_documentaire, gerer_erreur_documentaire]
+    if modele_analyse is not None:
+        middlewares.append(choisir_modele)
     if validation:
         middlewares.append(HumanInTheLoopMiddleware(interrupt_on={
             "rechercher_manuel": {"allowed_decisions": ["approve", "reject"]},
@@ -86,10 +108,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pdf", type=Path, default=ROOT / "data" / "nvidia-dgx-service.pdf")
     parser.add_argument("--validation", action="store_true", help="Confirmer chaque recherche documentaire.")
+    parser.add_argument("--modele-analyse", help="Modèle Ollama local à utiliser pour les comparaisons.")
     args = parser.parse_args()
     if not args.pdf.is_file():
         parser.error(f"PDF introuvable : {args.pdf}")
-    agent = creer_agent(args.pdf, validation=args.validation)
+    analyse = modele_ollama(args.modele_analyse) if args.modele_analyse else None
+    agent = creer_agent(args.pdf, validation=args.validation, modele_analyse=analyse)
     config = {"configurable": {"thread_id": "terminal"}}
     print(f"Manuel : {args.pdf.name}. Appuyez sur Entrée sans question pour quitter.")
     while True:

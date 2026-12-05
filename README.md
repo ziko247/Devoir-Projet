@@ -103,6 +103,8 @@ Demander « Sur la figure 3, où se trouve le voyant de défaut du ventilateur ?
 
 Pour tester la validation humaine, relancer avec `--validation`. Quand l’agent propose une recherche, saisir `o` pour l’autoriser ou appuyer sur Entrée pour la refuser. L’outil accepte des questions non vides de 1 500 caractères maximum.
 
+Pour démontrer le choix dynamique du modèle, lancer `scripts/agent_langchain.py --modele-analyse qwen3.5:9b` avec ce modèle déjà installé dans Ollama. Une demande explicite comme « Compare les deux cartes ConnectX-7 » utilise le modèle d’analyse dans l’agent de conversation. Les autres demandes utilisent le modèle principal. Le RAG interne garde son modèle habituel.
+
 ## Vérifier les corrections
 
 Pour comparer les résultats, essayer « Compare les tableaux 2 et 3 pour le Transformer de base en anglais-allemand ». Le tableau 2 donne 27,3 sur newstest2014 et le tableau 3 donne 25,8 sur newstest2013. Pour une question sur une figure, le modèle reçoit aussi le PNG avec sa légende. Après une mise à jour de l'extraction, relancer l'indexation puis le traitement des figures pour actualiser les fichiers déjà indexés.
