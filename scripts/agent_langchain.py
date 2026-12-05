@@ -7,11 +7,12 @@ from pathlib import Path
 import httpx
 import psycopg
 from langchain.agents import create_agent
-from langchain.agents.middleware import dynamic_prompt, wrap_tool_call
+from langchain.agents.middleware import HumanInTheLoopMiddleware, dynamic_prompt, wrap_tool_call
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from agent import GENERATEUR
 from figures import OLLAMA
@@ -21,6 +22,13 @@ from question import GenerationError, repondre_document
 
 @wrap_tool_call
 def gerer_erreur_documentaire(request, handler):
+    question = request.tool_call["args"].get("question")
+    if not isinstance(question, str) or not question.strip() or len(question) > 1500:
+        return ToolMessage(
+            content="Reformulez la recherche en 1 à 1 500 caractères.",
+            tool_call_id=request.tool_call["id"],
+            status="error",
+        )
     try:
         return handler(request)
     except (httpx.HTTPError, psycopg.Error, OSError, RuntimeError, GenerationError):
@@ -32,7 +40,7 @@ def gerer_erreur_documentaire(request, handler):
         )
 
 
-def creer_agent(pdf, modele=None):
+def creer_agent(pdf, modele=None, validation=False):
     digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
 
     @tool(return_direct=True)
@@ -61,10 +69,15 @@ def creer_agent(pdf, modele=None):
             )
         return consigne + "Si la question renvoie à une réponse précédente, demande de préciser le sujet."
 
+    middlewares = [consigne_documentaire, gerer_erreur_documentaire]
+    if validation:
+        middlewares.append(HumanInTheLoopMiddleware(interrupt_on={
+            "rechercher_manuel": {"allowed_decisions": ["approve", "reject"]},
+        }))
     return create_agent(
         modele,
         tools=[rechercher_manuel],
-        middleware=[consigne_documentaire, gerer_erreur_documentaire],
+        middleware=middlewares,
         checkpointer=InMemorySaver(),
     )
 
@@ -72,10 +85,11 @@ def creer_agent(pdf, modele=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pdf", type=Path, default=ROOT / "data" / "nvidia-dgx-service.pdf")
+    parser.add_argument("--validation", action="store_true", help="Confirmer chaque recherche documentaire.")
     args = parser.parse_args()
     if not args.pdf.is_file():
         parser.error(f"PDF introuvable : {args.pdf}")
-    agent = creer_agent(args.pdf)
+    agent = creer_agent(args.pdf, validation=args.validation)
     config = {"configurable": {"thread_id": "terminal"}}
     print(f"Manuel : {args.pdf.name}. Appuyez sur Entrée sans question pour quitter.")
     while True:
@@ -86,6 +100,16 @@ def main():
         if not question:
             break
         resultat = agent.invoke({"messages": [{"role": "user", "content": question}]}, config)
+        while interruptions := resultat.get("__interrupt__"):
+            demandes = interruptions[0].value["action_requests"]
+            decisions = []
+            for demande in demandes:
+                try:
+                    choix = input(f"Autoriser la recherche « {demande['args']['question']} » ? [o/N] ")
+                except (EOFError, KeyboardInterrupt):
+                    return
+                decisions.append({"type": "approve" if choix.strip().lower() == "o" else "reject"})
+            resultat = agent.invoke(Command(resume={"decisions": decisions}), config)
         print(resultat["messages"][-1].text)
 
 

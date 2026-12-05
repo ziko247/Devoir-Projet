@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
+from langgraph.types import Command
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from agent_langchain import creer_agent
@@ -17,6 +18,26 @@ class ModeleAvecOutils(FakeMessagesListChatModel):
 
 
 class AgentLangChainTests(unittest.TestCase):
+    def test_validation_suspend_la_recherche_et_respecte_le_refus(self):
+        for decision in ("approve", "reject"):
+            with self.subTest(decision=decision), TemporaryDirectory() as dossier:
+                modele = ModeleAvecOutils(responses=[
+                    AIMessage(content="", tool_calls=[{
+                        "name": "rechercher_manuel", "args": {"question": "Voyant ?"}, "id": "appel"
+                    }]),
+                    AIMessage(content="Recherche refusée."),
+                ])
+                pdf = Path(dossier) / "manuel.pdf"
+                pdf.touch()
+                with patch("agent_langchain.repondre_document", return_value="Page 15") as recherche:
+                    agent = creer_agent(pdf, modele, validation=True)
+                    config = {"configurable": {"thread_id": "validation"}}
+                    pause = agent.invoke({"messages": [("user", "Voyant ?")]}, config)
+                    self.assertIn("__interrupt__", pause)
+                    recherche.assert_not_called()
+                    agent.invoke(Command(resume={"decisions": [{"type": decision}]}), config)
+                    self.assertEqual(recherche.call_count, int(decision == "approve"))
+
     def test_erreur_documentaire_devient_un_message_outil(self):
         modele = ModeleAvecOutils(responses=[
             AIMessage(content="", tool_calls=[{
