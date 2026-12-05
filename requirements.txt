@@ -5,3 +5,7 @@ fastembed==0.9.1
 streamlit==1.67.0
 langchain-ollama==1.1.0
 langchain==1.5.2
+langchain-community==0.4.2
+langchain-tavily==0.2.18
+langchain-experimental==0.4.2
+ddgs==9.16.1

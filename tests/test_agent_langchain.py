@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from agent_langchain import creer_agent
+from agent_langchain import creer_agent, outil_predefini
 
 
 class ModeleAvecOutils(FakeMessagesListChatModel):
@@ -18,6 +18,21 @@ class ModeleAvecOutils(FakeMessagesListChatModel):
 
 
 class AgentLangChainTests(unittest.TestCase):
+    def test_python_repl_attend_la_validation(self):
+        outil = outil_predefini("python")
+        modele = ModeleAvecOutils(responses=[AIMessage(content="", tool_calls=[{
+            "name": outil.name, "args": {"query": "print(17 * 23)"}, "id": "python"
+        }])])
+        with TemporaryDirectory() as dossier:
+            pdf = Path(dossier) / "manuel.pdf"
+            pdf.touch()
+            agent = creer_agent(pdf, modele, outil_demo=outil)
+            config = {"configurable": {"thread_id": "python"}}
+            pause = agent.invoke({"messages": [("user", "Calcule 17 fois 23 avec Python.")]}, config)
+            self.assertIn("__interrupt__", pause)
+            resultat = agent.invoke(Command(resume={"decisions": [{"type": "approve"}]}), config)
+            self.assertEqual(resultat["messages"][-1].text.strip(), "391")
+
     def test_modele_dynamique_selon_la_derniere_question(self):
         principal = ModeleAvecOutils(responses=[
             AIMessage(content="Principal"), AIMessage(content="Principal pour la relance"),

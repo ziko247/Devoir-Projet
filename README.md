@@ -105,6 +105,18 @@ Pour tester la validation humaine, relancer avec `--validation`. Quand l’agent
 
 Pour démontrer le choix dynamique du modèle, lancer `scripts/agent_langchain.py --modele-analyse qwen3.5:9b` avec ce modèle déjà installé dans Ollama. Une demande explicite comme « Compare les deux cartes ConnectX-7 » utilise le modèle d’analyse dans l’agent de conversation. Les autres demandes utilisent le modèle principal. Le RAG interne garde son modèle habituel.
 
+### Outils prédéfinis
+
+Ajouter `--outil-demo` à la commande du terminal pour choisir un outil à démontrer.
+
+| Option | Question de test |
+|---|---|
+| `--outil-demo duckduckgo` | Cherche sur DuckDuckGo la documentation officielle de NVIDIA DGX H100. |
+| `--outil-demo tavily` | Cherche avec Tavily la documentation officielle de LangGraph. |
+| `--outil-demo python` | Calcule 17 fois 23 avec Python et affiche le résultat. |
+
+Pour Tavily, définir `TAVILY_API_KEY` dans l’environnement du terminal. Les recherches web nécessitent Internet. Le terminal affiche l’outil et ses arguments avant l’appel. Saisir `o` pour confirmer. PythonREPLTool exécute le code approuvé avec les droits du processus local. Pour la démonstration, utiliser un calcul court et relire le code avant de confirmer.
+
 ## Vérifier les corrections
 
 Pour comparer les résultats, essayer « Compare les tableaux 2 et 3 pour le Transformer de base en anglais-allemand ». Le tableau 2 donne 27,3 sur newstest2014 et le tableau 3 donne 25,8 sur newstest2013. Pour une question sur une figure, le modèle reçoit aussi le PNG avec sa légende. Après une mise à jour de l'extraction, relancer l'indexation puis le traitement des figures pour actualiser les fichiers déjà indexés.
