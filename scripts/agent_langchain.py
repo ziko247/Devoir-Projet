@@ -1,9 +1,14 @@
 """Interroger un PDF indexé dans une conversation LangChain en terminal."""
 import argparse
 import hashlib
+import logging
 from pathlib import Path
 
+import httpx
+import psycopg
 from langchain.agents import create_agent
+from langchain.agents.middleware import dynamic_prompt, wrap_tool_call
+from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 from langgraph.checkpoint.memory import InMemorySaver
@@ -11,7 +16,20 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent import GENERATEUR
 from figures import OLLAMA
 from indexer import ROOT
-from question import repondre_document
+from question import GenerationError, repondre_document
+
+
+@wrap_tool_call
+def gerer_erreur_documentaire(request, handler):
+    try:
+        return handler(request)
+    except (httpx.HTTPError, psycopg.Error, OSError, RuntimeError, GenerationError):
+        logging.exception("Échec de la recherche documentaire")
+        return ToolMessage(
+            content="Recherche indisponible. Vérifiez PostgreSQL et Ollama, puis réessayez.",
+            tool_call_id=request.tool_call["id"],
+            status="error",
+        )
 
 
 def creer_agent(pdf, modele=None):
@@ -26,16 +44,27 @@ def creer_agent(pdf, modele=None):
         modele = ChatOllama(model=GENERATEUR, base_url=OLLAMA.removesuffix("/api"),
                             temperature=0, reasoning=False, num_ctx=8192,
                             client_kwargs={"timeout": 180, "trust_env": False})
+    @dynamic_prompt
+    def consigne_documentaire(request):
+        consigne = (
+            f"Réponds en français au sujet du manuel {pdf.name}. "
+            "Pour toute nouvelle question sur le manuel, "
+            "appelle rechercher_manuel avec une question autonome et conserve les "
+            "numéros de figure ou de tableau demandés. "
+            "Si la référence est ambiguë, demande une précision."
+        )
+        questions = sum(isinstance(message, HumanMessage) for message in request.state["messages"])
+        if questions > 1:
+            return consigne + (
+                "Si la relance demande seulement la page d'une réponse précédente, "
+                "cite la source déjà présente dans la conversation."
+            )
+        return consigne + "Si la question renvoie à une réponse précédente, demande de préciser le sujet."
+
     return create_agent(
         modele,
         tools=[rechercher_manuel],
-        system_prompt=(
-            "Réponds en français. Pour toute nouvelle question sur le manuel, "
-            "appelle rechercher_manuel avec une question autonome et conserve les "
-            "numéros de figure ou de tableau demandés. Si la relance demande seulement "
-            "la page d'une réponse précédente, cite la source déjà présente dans "
-            "la conversation. Si la référence est ambiguë, demande une précision."
-        ),
+        middleware=[consigne_documentaire, gerer_erreur_documentaire],
         checkpointer=InMemorySaver(),
     )
 

@@ -17,6 +17,25 @@ class ModeleAvecOutils(FakeMessagesListChatModel):
 
 
 class AgentLangChainTests(unittest.TestCase):
+    def test_erreur_documentaire_devient_un_message_outil(self):
+        modele = ModeleAvecOutils(responses=[
+            AIMessage(content="", tool_calls=[{
+                "name": "rechercher_manuel", "args": {"question": "Voyant ?"}, "id": "appel"
+            }]),
+            AIMessage(content="Recherche indisponible."),
+        ])
+        with TemporaryDirectory() as dossier:
+            pdf = Path(dossier) / "manuel.pdf"
+            pdf.touch()
+            with patch("agent_langchain.repondre_document", side_effect=OSError), self.assertLogs():
+                resultat = creer_agent(pdf, modele).invoke(
+                    {"messages": [("user", "Voyant ?")]},
+                    {"configurable": {"thread_id": "erreur"}},
+                )
+            erreur = next(message for message in resultat["messages"] if message.type == "tool")
+            self.assertEqual(erreur.status, "error")
+            self.assertIn("Vérifiez PostgreSQL et Ollama", erreur.text)
+
     def test_reponse_sourcee_et_memoire_par_conversation(self):
         modele = ModeleAvecOutils(responses=[AIMessage(content="", tool_calls=[{
             "name": "rechercher_manuel", "args": {"question": "Où est le voyant ?"}, "id": "appel"
