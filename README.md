@@ -91,6 +91,16 @@ Dans Streamlit, charger l’article de test puis poser « Quel score BLEU obtien
 
 Sur une question portant sur le tableau 2, les modèles locaux 4B et 9B ont donné les deux bons scores. Ollama a mesuré 116 jetons/s pour le 4B et 69 pour le 9B pendant la génération. Le 4B occupe aussi moins de place sur disque (3,32 Go contre 6,55 Go).
 
+## Agent LangChain en terminal
+
+Avec PostgreSQL et Ollama démarrés et le manuel déjà indexé, lancer :
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts\agent_langchain.py
+~~~
+
+Demander « Sur la figure 3, où se trouve le voyant de défaut du ventilateur ? », puis « Et sur quelle page ? ». L’outil documentaire renvoie la réponse sourcée de MaintiDoc. La relance doit citer la page 15. La mémoire dure le temps de la session du terminal. Appuyer sur Entrée sans saisir de question pour quitter.
+
 ## Vérifier les corrections
 
 Pour comparer les résultats, essayer « Compare les tableaux 2 et 3 pour le Transformer de base en anglais-allemand ». Le tableau 2 donne 27,3 sur newstest2014 et le tableau 3 donne 25,8 sur newstest2013. Pour une question sur une figure, le modèle reçoit aussi le PNG avec sa légende. Après une mise à jour de l'extraction, relancer l'indexation puis le traitement des figures pour actualiser les fichiers déjà indexés.
