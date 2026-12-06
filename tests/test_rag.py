@@ -19,6 +19,16 @@ import question
 
 
 class RegressionTests(unittest.TestCase):
+    def test_graphe_sans_source_ne_lance_pas_la_generation(self):
+        with patch.object(question, "retrouver", return_value=[]), patch.object(question, "post") as modele:
+            etapes = list(question.graphe_rag.stream(
+                {"question": "Hors sujet ?", "digest": "test", "nom_source": "test.pdf"},
+                stream_mode="updates",
+            ))
+        self.assertEqual([next(iter(etape)) for etape in etapes], ["rechercher", "sans_source"])
+        self.assertEqual(etapes[-1]["sans_source"]["reponse"], question.ABSENCE)
+        modele.assert_not_called()
+
     def test_compare_tables_even_if_router_repeats_first_call(self):
         call = {"name": "chercher_tableau", "args": {"requete": "BLEU", "numero": 2}}
         with patch.object(agent, "ChatOllama") as model, patch.object(agent, "connexion") as db:

@@ -17,6 +17,7 @@ __pycache__/
 /.modeles/
 /extraits/
 /.taste-skill/
+/.langgraph_api/
 
 # Fichiers locaux hors démonstration
 ~$*.docx

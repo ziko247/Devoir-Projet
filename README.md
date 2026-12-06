@@ -117,6 +117,39 @@ Ajouter `--outil-demo` à la commande du terminal pour choisir un outil à démo
 
 Pour Tavily, définir `TAVILY_API_KEY` dans l’environnement du terminal. Les recherches web nécessitent Internet. Le terminal affiche l’outil et ses arguments avant l’appel. Saisir `o` pour confirmer. PythonREPLTool exécute le code approuvé avec les droits du processus local. Pour la démonstration, utiliser un calcul court et relire le code avant de confirmer.
 
+## Bases de LangGraph
+
+Le graphe SAV transporte une question, une catégorie et une réponse. L’orchestrateur choisit une seule branche. Le nœud documentaire appelle le RAG local et la branche garantie démontre le routage. Chaque branche revient à l’orchestrateur, qui termine dès qu’une réponse est disponible.
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts\graph_sav.py "Sur la figure 3, où se trouve le voyant de défaut du ventilateur ?"
+.\.venv\Scripts\python.exe scripts\graph_sav.py "Mon imprimante PX200-0042 est-elle sous garantie ?"
+~~~
+
+Le terminal affiche les nœuds traversés. Le premier exemple doit citer la page 15 du manuel NVIDIA, avec PostgreSQL et Ollama démarrés. Le second montre le passage par `agent_garantie`. La consultation du registre est prévue dans la synthèse SAV.
+
+### Chatbot RAG dans LangGraph Studio
+
+Streamlit et la commande de question-réponse exécutent le même graphe. Le nœud `rechercher` appelle le routeur LangChain et ses outils PGVector. Le graphe passe ensuite à `generer` pour répondre avec Qwen ou à `sans_source` si aucun extrait n’est disponible.
+
+Depuis la racine du projet, avec PostgreSQL et Ollama démarrés :
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install "langgraph-cli[inmem]==0.4.45"
+$env:PYTHONPATH = (Resolve-Path scripts).Path
+.\.venv\Scripts\langgraph.exe dev --no-browser
+~~~
+
+Ouvrir le lien Studio affiché par la commande. Sélectionner `maintidoc_rag` et envoyer cette entrée pour interroger le manuel NVIDIA déjà indexé :
+
+~~~json
+{
+  "question": "Sur la figure 3, où se trouve le voyant de défaut du ventilateur ?"
+}
+~~~
+
+Le graphe doit suivre `rechercher` → `generer` et citer la page 15 du PDF. La même question dans Streamlit affiche la figure citée sous la réponse.
+
 ## Vérifier les corrections
 
 Pour comparer les résultats, essayer « Compare les tableaux 2 et 3 pour le Transformer de base en anglais-allemand ». Le tableau 2 donne 27,3 sur newstest2014 et le tableau 3 donne 25,8 sur newstest2013. Pour une question sur une figure, le modèle reçoit aussi le PNG avec sa légende. Après une mise à jour de l'extraction, relancer l'indexation puis le traitement des figures pour actualiser les fichiers déjà indexés.

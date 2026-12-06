@@ -1,0 +1,7 @@
+{
+  "dependencies": ["./requirements.txt"],
+  "graphs": {
+    "maintidoc_rag": "./scripts/question.py:graphe_rag"
+  },
+  "env": ".env"
+}

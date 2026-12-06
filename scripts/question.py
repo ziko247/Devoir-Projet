@@ -4,8 +4,10 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import httpx
+from langgraph.graph import END, START, StateGraph
 
 from agent import GENERATEUR, retrouver
 from figures import post
@@ -23,14 +25,8 @@ def repondre(question, pdf):
     return repondre_document(question, hashlib.sha256(pdf.read_bytes()).hexdigest(), pdf.name)
 
 
-def repondre_document(question, digest, nom_source, historique=(), trace=None, visuels=None):
-    if not question.strip():
-        raise ValueError("Saisis une question.")
+def generer_reponse(question, nom_source, historique, passages, digest, visuels):
     with httpx.Client(timeout=300, trust_env=False) as client:
-        historique = historique[-2:]
-        passages = retrouver(client, digest, question, historique, trace if trace is not None else [])
-        if not passages:
-            return ABSENCE
         contexte = [{"id": i, "type": meta["type"], "numero": meta.get("numero"), "extrait": contenu} for i, (contenu, meta) in enumerate(passages, 1)]
         consigne = (
             "Réponds en français uniquement avec les faits établis par les extraits. "
@@ -82,6 +78,72 @@ def repondre_document(question, digest, nom_source, historique=(), trace=None, v
         label = f"{meta['type']} {meta.get('numero', meta['fragment'])}"
         references.append(f"{nom_source}, page {meta['page']} ({label})")
     return answer.strip() + "\n\nSources\n" + "\n".join(references)
+
+
+class EtatRAG(TypedDict):
+    question: str
+    digest: NotRequired[str]
+    nom_source: NotRequired[str]
+    historique: NotRequired[list[tuple[str, str]]]
+    afficher_visuels: NotRequired[bool]
+    passages: NotRequired[list[tuple[str, dict]]]
+    outils: NotRequired[list[str]]
+    visuels: NotRequired[list[dict]]
+    reponse: NotRequired[str]
+
+
+def rechercher(etat: EtatRAG):
+    question = etat["question"]
+    if not question.strip():
+        raise ValueError("Saisis une question.")
+    digest = etat.get("digest")
+    if digest is None:
+        pdf = ROOT / "data" / "nvidia-dgx-service.pdf"
+        digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+        nom_source = pdf.name
+    else:
+        nom_source = etat["nom_source"]
+    historique = etat.get("historique", [])[-2:]
+    outils = []
+    with httpx.Client(timeout=300, trust_env=False) as client:
+        passages = retrouver(client, digest, question, historique, outils)
+    return {"digest": digest, "nom_source": nom_source, "historique": historique,
+            "passages": passages, "outils": outils}
+
+
+def generer(etat: EtatRAG):
+    visuels = [] if etat.get("afficher_visuels") else None
+    reponse = generer_reponse(etat["question"], etat["nom_source"], etat["historique"],
+                              etat["passages"], etat["digest"], visuels)
+    return {"reponse": reponse, "visuels": visuels or []}
+
+
+def sans_source(etat: EtatRAG):
+    return {"reponse": ABSENCE, "visuels": []}
+
+
+graphe = StateGraph(EtatRAG)
+graphe.add_node("rechercher", rechercher)
+graphe.add_node("generer", generer)
+graphe.add_node("sans_source", sans_source)
+graphe.add_edge(START, "rechercher")
+graphe.add_conditional_edges("rechercher", lambda etat: bool(etat["passages"]),
+                             {True: "generer", False: "sans_source"})
+graphe.add_edge("generer", END)
+graphe.add_edge("sans_source", END)
+graphe_rag = graphe.compile()
+
+
+def repondre_document(question, digest, nom_source, historique=(), trace=None, visuels=None):
+    resultat = graphe_rag.invoke({
+        "question": question, "digest": digest, "nom_source": nom_source,
+        "historique": list(historique), "afficher_visuels": visuels is not None,
+    })
+    if trace is not None:
+        trace.extend(resultat["outils"])
+    if visuels is not None:
+        visuels.extend(resultat["visuels"])
+    return resultat["reponse"]
 
 
 if __name__ == "__main__":
